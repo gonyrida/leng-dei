@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "navigation_items_placement_href_uq" ON "navigation_items" USING btree ("placement","href");

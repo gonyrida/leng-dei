@@ -1,9 +1,16 @@
 import type { NextConfig } from "next";
 
+const storageHost = process.env.AWS_ENDPOINT_URL_S3
+  ? new URL(process.env.AWS_ENDPOINT_URL_S3).hostname
+  : null;
+
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
+  images: {
+    remotePatterns: [
+      { protocol: "https", hostname: "images.unsplash.com" },
+      ...(storageHost ? [{ protocol: "https" as const, hostname: storageHost }] : []),
+    ],
+  },
   turbopack: {
     rules: {
       "*.css": {

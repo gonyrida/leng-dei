@@ -1,69 +1,59 @@
-import Image from "next/image";
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { getActiveImpactStatistics, getPublishedGallery, getPublishedPage, getPublishedPrograms, getPublishedTeam, type Locale } from "@/lib/db/content";
+import { getStorageClient, uploadsBucket } from "@/lib/storage/s3";
+import { LanguagePicker } from "@/components/public/language-picker";
+import { PageSections } from "@/components/public/page-sections";
+import { SiteHeader } from "@/components/public/site-header";
+import { SiteFooter } from "@/components/public/site-footer";
 
-export default function Home() {
+export const metadata: Metadata = {
+  title: "Leng Dei | Play with the Soil",
+  description: "A social enterprise in Phnom Penh connecting people with soil, biodiversity, and environmental care.",
+  openGraph: { title: "Leng Dei | Play with the Soil", description: "A living classroom in Phnom Penh.", type: "website" },
+};
+
+function localeOf(value?: string | string[]): Locale {
+  return value === "km" || value === "fr" ? value : "en";
+}
+
+export default function Home(props: PageProps<"/">) {
+  return <Suspense fallback={<div className="page-loading" aria-label="Loading Leng Dei" />}><HomeContent {...props} /></Suspense>;
+}
+
+async function HomeContent({ searchParams }: PageProps<"/">) {
+  const query = await searchParams;
+  const locale = localeOf(query.lang);
+  const [page, programRows, statistics, team, galleries] = await Promise.all([
+    getPublishedPage("home", locale),
+    getPublishedPrograms(locale),
+    getActiveImpactStatistics(locale),
+    getPublishedTeam(locale),
+    getPublishedGallery(locale),
+  ]);
+  const storage = programRows.some((item) => item.coverMediaId) ? getStorageClient() : null;
+  const programs = await Promise.all(programRows.map(async (program) => {
+    let imageUrl: string | null = null;
+    if (program.coverMediaId && storage) {
+      const { db } = await import("@/lib/db");
+      const { mediaAssets } = await import("@/lib/db/schema");
+      const { eq } = await import("drizzle-orm");
+      const [asset] = await db.select().from(mediaAssets).where(eq(mediaAssets.id, program.coverMediaId)).limit(1);
+      if (asset) {
+        const { getSignedUrl } = await import("@aws-sdk/s3-request-presigner");
+        const { GetObjectCommand } = await import("@aws-sdk/client-s3");
+        imageUrl = await getSignedUrl(storage, new GetObjectCommand({ Bucket: uploadsBucket, Key: asset.bucketKey }), { expiresIn: 3600 });
+      }
+    }
+    return { ...program, imageUrl };
+  }));
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+    <>
+      <SiteHeader locale={locale} />
+      {page ? <PageSections sections={page.sections} locale={locale} programs={programs} statistics={statistics} team={team} galleries={galleries} /> : <main className="empty-state"><p>Leng Dei</p><h1>Website content is being prepared.</h1></main>}
+      <SiteFooter locale={locale} />
+      <LanguagePicker locale={locale} />
+    </>
   );
 }
